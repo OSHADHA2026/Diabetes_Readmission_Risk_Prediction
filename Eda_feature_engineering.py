@@ -29,6 +29,14 @@ numeric_columns = [
 active_states = ["Steady", "Up", "Down"]    # the drug is being given
 changed_states = ["Up", "Down"]             # the dose was changed
 
+# medications given in fewer than 1% of encounters: their separate columns are dropped after the
+# medication summary features are built (Section 4.5), and those summaries still count them
+rarely_used_medications = [
+    "chlorpropamide", "nateglinide", "acetohexamide", "tolbutamide", "acarbose", "miglitol",
+    "troglitazone", "tolazamide", "glyburide-metformin", "glipizide-metformin",
+    "glimepiride-pioglitazone", "metformin-rosiglitazone", "metformin-pioglitazone",
+]
+
 # %% [4.2 Numeric Distributions, Outliers, and Correlations]
 numerical_features = pd.Index(numeric_columns)
 
@@ -175,10 +183,6 @@ for col in diag_cols:
     ]
     X_fe[col + "_group"] = np.select(conditions, group_names, default="Other")
 
-    # code without the decimal part
-    code_no_decimal = text.str.split(".").str[0]
-    X_fe[col + "_code"] = code_no_decimal.where(raw.notna(), "Missing")
-
 group_cols = [c + "_group" for c in diag_cols]
 X_fe["diagnosis_count"] = X_fe[diag_cols].notna().sum(axis=1).astype(np.float64)
 X_fe["distinct_diagnosis_groups"] = (
@@ -213,6 +217,9 @@ for group_name, members in medication_groups.items():
     changed = status[members].isin(changed_states).any(axis=1).astype(np.float64)
     X_fe[group_name + "_on"] = on.where(known, np.nan)
     X_fe[group_name + "_changed"] = changed.where(known, np.nan)
+
+# drop the separate columns of the rarely used medications (the summary features above still count them)
+X_fe = X_fe.drop(columns=rarely_used_medications)
 
 # %% [4.6 Visit Features, Per-Day Ratios, and Categorical IDs]
 # prior visits
@@ -317,15 +324,21 @@ preprocessing_decisions = pd.DataFrame([
     },
     {
         "Area": "High-cardinality diagnosis codes",
-        "Decision": "Map to broad ICD-9 groups and code prefixes",
-        "Reason": "Reduces sparse categories while retaining clinically meaningful structure",
+        "Decision": "Map to broad ICD-9 groups only; the raw code columns are not used",
+        "Reason": "Keeps clinically meaningful structure; the raw codes added about 750 one-hot columns without improving cross-validated ROC-AUC",
         "Leakage control": "Deterministic row-level mapping"
     },
     {
         "Area": "Rare categorical levels",
-        "Decision": "OneHotEncoder with min_frequency=20",
-        "Reason": "Avoids unstable coefficients/splits from very small categories",
+        "Decision": "OneHotEncoder with min_frequency=300",
+        "Reason": "Avoids unstable splits from very small categories and keeps the model at about 190 inputs; moving from 20 to 300 did not change cross-validated ROC-AUC or recall",
         "Leakage control": "Category frequencies learned on training folds only"
+    },
+    {
+        "Area": "Rarely prescribed medications",
+        "Decision": "Drop the 13 medication columns that are 'No' in more than 99% of encounters",
+        "Reason": "They only add almost-empty one-hot columns; their information stays in the medication count features",
+        "Leakage control": "Chosen from feature frequencies only; no target information used"
     },
     {
         "Area": "Class imbalance",

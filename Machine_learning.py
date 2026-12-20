@@ -51,7 +51,7 @@ numeric_steps = Pipeline([
 
 categorical_steps = Pipeline([
     ("imputer", SimpleImputer(strategy="constant", fill_value="__MISSING__")),
-    ("one_hot", OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=20)),
+    ("one_hot", OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=300)),
 ])
 
 preprocessor = ColumnTransformer([
